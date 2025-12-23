@@ -20,7 +20,11 @@ GPUoctree::~GPUoctree() {
 	}
 }
 
-__global__ void calculateMinMax(float *p_values, float *p_out, int p_count) {
+__global__ void calculateMinMax(
+	float *p_values,
+	float *p_out,
+	int p_count
+) {
 	int start_index = blockDim.x * blockIdx.x;
 	int block_size = min(blockDim.x, p_count - start_index);
 	int thread_id = threadIdx.x;
@@ -71,7 +75,9 @@ void GPUoctree::runTest() {
 	std::cout << gpu_out[0] << "\n" << gpu_out[1] << "\n";
 }
 
-void GPUoctree::AABB(universe const &p_universe) {
+void GPUoctree::AABB(
+	universe const &p_universe
+) {
 	int particle_count = p_universe.m_particles->m_particleCount;
 	size_t arr_byte_size = sizeof(float) * particle_count;
 	Cuda::memcpy(
@@ -248,9 +254,9 @@ __global__ void mapKeys(
 }
 
 void GPUoctree::radixSort(
-	uint32_t *p_keys,
+	uint32_t *&p_keys,
+	unsigned int *&p_particleIndices,
 	unsigned int p_axisBitCount,
-	unsigned int *p_particleIndices,
 	unsigned int p_particleCount
 ) {
 	unsigned int thread_count = 256;
@@ -288,7 +294,7 @@ void GPUoctree::radixSort(
 		{ //upsweep
 			for(unsigned int stride = 1; stride < p_particleCount; stride <<= 1) {
 				unsigned int pair_count = p_particleCount / (2 * stride);
-				unsigned int upsweep_block_count = ceil(pair_count / thread_count);
+				unsigned int upsweep_block_count = (pair_count + thread_count - 1) / thread_count;;
 				upSweep<<<upsweep_block_count, thread_count>>>(
 					zero_sum,
 					stride,
@@ -310,7 +316,7 @@ void GPUoctree::radixSort(
 		{ //down sweep
 			for(unsigned int stride = stride_end; stride >= 1; stride >>= 1) {
 				unsigned int pair_count = p_particleCount / (2 * stride);
-				unsigned int downsweep_block_count = ceil(pair_count / thread_count);
+				unsigned int downsweep_block_count = (pair_count + thread_count - 1) / thread_count;;
 				downSweep<<<downsweep_block_count, thread_count>>>(
 					zero_sum,
 					stride,
@@ -419,20 +425,23 @@ void GPUoctree::radixSort(
 		}
 	}
 	
-	{ //mapping back to original morton key buffer
-		if(p_keys != keys_in) {
-			Cuda::memcpy(
-				p_keys,
-				keys_in,
-				p_particleCount * sizeof(uint32_t)
-			);
-			Cuda::memcpy(
-				p_particleIndices,
-				particle_indices_in,
-				p_particleCount * sizeof(unsigned int)
-			);
-		}
-	}
+	// { //mapping back to original morton key buffer
+	// 	if(p_keys != keys_in) {
+	// 		Cuda::memcpy(
+	// 			p_keys,
+	// 			keys_in,
+	// 			p_particleCount * sizeof(uint32_t)
+	// 		);
+	// 		Cuda::memcpy(
+	// 			p_particleIndices,
+	// 			particle_indices_in,
+	// 			p_particleCount * sizeof(unsigned int)
+	// 		);
+	// 	}
+	// }
+
+	p_keys = keys_in;
+	p_particleIndices = particle_indices_in;
 
 	{ //memory clean up
 		Cuda::free(keys_out);
@@ -444,7 +453,7 @@ void GPUoctree::radixSort(
 }
 
 void GPUoctree::build(universe const &p_universe, unsigned int p_axisBitCount) {
-
+	m_axisBitCount = p_axisBitCount;
 	unsigned int particle_count = p_universe.m_particles->m_particleCount;
 	//ensure that we arents double allocating (class default is they are nullptr)
 	if(!m_keyBuffer) { m_keyBuffer = (uint32_t*)Cuda::malloc(particle_count * sizeof(uint32_t)); }
@@ -484,8 +493,8 @@ void GPUoctree::build(universe const &p_universe, unsigned int p_axisBitCount) {
 
 	radixSort(
 		m_keyBuffer,
-		p_axisBitCount,
 		m_particleIndices,
+		p_axisBitCount,
 		particle_count
 	);
 }

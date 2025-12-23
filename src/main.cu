@@ -43,16 +43,9 @@ int main(int argc, char** argv) {
 
 
 	//particle sim
-	universe omega(16384, 128, 16); //omega is just name i used for all test objects | bechmark obj
-	octree *alpha = (octree*)Cuda::unifiedMalloc(sizeof(octree));
+	//universe omega(16384, 128, 16); //omega is just name i used for all test objects | bechmark obj
+	universe omega(64, 64, 2);
 	GPUoctree zeta;
-	//zeta.runTest();
-	universe azimoth(16, 1, 10);
-	{
-		scopeTimer octreeTimer("Build GPUoctree Timer", std::clog);
-		zeta.build(azimoth, 10);
-	}
-	return 1;
 	
 	int thread_count = 256;
 	int block_count = (omega.m_particles->m_particleCount + thread_count - 1) / thread_count; //ensure more than enough blocks of 256 are dispatched
@@ -184,7 +177,7 @@ int main(int argc, char** argv) {
 
 	//camera
 	camera *_cam = new cameraFlight(
-		glm::vec3(0.0, 0.0, 64.0),
+		glm::vec3(0.0, 0.0, 5.0),
 		glm::radians(60.0f),
 		16.0f/9.0f,
 		0.1f,
@@ -202,14 +195,14 @@ int main(int argc, char** argv) {
 	float universe_frequency = 1.0f / omega.m_frequency;
 	int frame_counter = 0; //render 10 frames, we use frames 4th -> 7th
 	while(!glfwWindowShouldClose(window)) {
-		if(frame_counter == 55) {break;}
+		//if(frame_counter == 55) {break;}
 		std::clog << "\nFrame ID: " << frame_counter++ << "\n";
 		scopeTimer frameTime("Frame Timer", std::clog);
 		float current_time = glfwGetTime();
 		float delta_time = current_time - last_time;
 		last_time = current_time;
 		
-		{
+		{ //input handling and camera movement
 			scopeTimer inputTimer("Input Timer", std::clog);
 			if(glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS) {
 				glfwSetWindowShouldClose(window, true);
@@ -244,13 +237,12 @@ int main(int argc, char** argv) {
 			_cam->update();
 		}
 
-
-		{
+		{ //octree build
 			scopeTimer treeBuild("Build Octree Timer", std::clog);
-			alpha->build(omega);
+			zeta.build(omega, 10);
 		}
 		
-		{
+		{ //universe step
 			scopeTimer dispatchTimer("Dispatch Simulation Timer", std::clog);
 			int step_count = 0;
 			universe_time += delta_time; //this ticks up
@@ -266,7 +258,7 @@ int main(int argc, char** argv) {
 				{
 					scopeTimer stepTimer("All Simulation Step Time", std::clog);
 					omega.step(
-						alpha,
+						zeta,
 						positions,
 						step_count
 					);
@@ -278,7 +270,7 @@ int main(int argc, char** argv) {
 			}
 		}
 
-		{
+		{ //render
 			scopeTimer renderTimer("Render Timer", std::clog);
 			//rendering things
 			OpenGL::clearScreen();

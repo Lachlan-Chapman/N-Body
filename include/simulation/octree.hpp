@@ -54,10 +54,10 @@ public:
 	void runTest();
 	void build(universe const &p_universe, unsigned int p_axisBitCount);
 	void AABB(universe const &p_universe);
-	void radixSort(uint32_t *p_keys, unsigned int p_axisBitCount, unsigned int *p_particleIndices, unsigned int p_particleCount);
-private:
+	void radixSort(uint32_t *&p_keys, unsigned int *&p_particleIndices, unsigned int p_axisBitCount, unsigned int p_particleCount);
 	vec3f m_min, m_max; //aabb of the universe
 	uint32_t *m_keyBuffer;
-	unsigned int *m_particleIndices;
+	unsigned int *m_particleIndices, m_axisBitCount;
+private:
 	float *m_positionCopies[4];
 };
