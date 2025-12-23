@@ -45,10 +45,11 @@ int main(int argc, char** argv) {
 	//particle sim
 	universe omega(16384, 128, 16); //omega is just name i used for all test objects | bechmark obj
 	octree *alpha = (octree*)Cuda::unifiedMalloc(sizeof(octree));
-	GPUoctree zeta(omega);
+	GPUoctree zeta;
 	//zeta.runTest();
-	zeta.build(10);
-	//return 1;
+	universe azimoth(16, 1, 10);
+	zeta.build(azimoth, 10);
+	return 1;
 	
 	int thread_count = 256;
 	int block_count = (omega.m_particles->m_particleCount + thread_count - 1) / thread_count; //ensure more than enough blocks of 256 are dispatched

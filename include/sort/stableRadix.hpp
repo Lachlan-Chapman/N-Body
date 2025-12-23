@@ -1,3 +1,4 @@
+//!!!!!!!!!DEPRECATED MAINLY USED FOR NOTES!!!!!!!!!//
 //abstractly
 //universe scalar based on the moroton key resolution
 //radix to sort morton code
@@ -25,7 +26,7 @@
 		//prefix scan
 			//we copy the is_zero into global memory
 			//upsweep
-				//image each A member as a leaf of a tree
+				//imagine each A member as a leaf of a tree
 				//we then add 2 leafs to create a combined node value above
 				//then we add those two nodes and work out way to root where we have some what fragmented knowledge
 				//say the n/2th index has how many zeros in the lhs adn the n-2th has the number in the rhs.
