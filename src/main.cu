@@ -48,7 +48,10 @@ int main(int argc, char** argv) {
 	GPUoctree zeta;
 	//zeta.runTest();
 	universe azimoth(16, 1, 10);
-	zeta.build(azimoth, 10);
+	{
+		scopeTimer octreeTimer("Build GPUoctree Timer", std::clog);
+		zeta.build(azimoth, 10);
+	}
 	return 1;
 	
 	int thread_count = 256;

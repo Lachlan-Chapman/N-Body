@@ -288,7 +288,7 @@ void GPUoctree::radixSort(
 		{ //upsweep
 			for(unsigned int stride = 1; stride < p_particleCount; stride <<= 1) {
 				unsigned int pair_count = p_particleCount / (2 * stride);
-				unsigned int upsweep_block_count = (pair_count + thread_count - 1) / thread_count;
+				unsigned int upsweep_block_count = ceil(pair_count / thread_count);
 				upSweep<<<upsweep_block_count, thread_count>>>(
 					zero_sum,
 					stride,
@@ -310,7 +310,7 @@ void GPUoctree::radixSort(
 		{ //down sweep
 			for(unsigned int stride = stride_end; stride >= 1; stride >>= 1) {
 				unsigned int pair_count = p_particleCount / (2 * stride);
-				unsigned int downsweep_block_count = (pair_count + thread_count - 1) / thread_count;
+				unsigned int downsweep_block_count = ceil(pair_count / thread_count);
 				downSweep<<<downsweep_block_count, thread_count>>>(
 					zero_sum,
 					stride,
@@ -321,6 +321,7 @@ void GPUoctree::radixSort(
 			}
 		}
 
+		if(0)
 		{ //validate prefix scan
 			unsigned int *h_is_zero  = new unsigned int[p_particleCount];
 			unsigned int *h_zero_sum = new unsigned int[p_particleCount];
