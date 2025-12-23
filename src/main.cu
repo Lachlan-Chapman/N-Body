@@ -43,8 +43,8 @@ int main(int argc, char** argv) {
 
 
 	//particle sim
-	//universe omega(16384, 128, 16); //omega is just name i used for all test objects | bechmark obj
-	universe omega(64, 64, 2);
+	universe omega(16384, 128, 16); //omega is just name i used for all test objects | bechmark obj
+	//universe omega(4096, 16, 64);
 	GPUoctree zeta;
 	
 	int thread_count = 256;
@@ -177,7 +177,7 @@ int main(int argc, char** argv) {
 
 	//camera
 	camera *_cam = new cameraFlight(
-		glm::vec3(0.0, 0.0, 5.0),
+		glm::vec3(0.0, 0.0, 128.0),
 		glm::radians(60.0f),
 		16.0f/9.0f,
 		0.1f,
@@ -303,7 +303,7 @@ int main(int argc, char** argv) {
 				glm::value_ptr(_cam->m_position)
 			);
 			
-			float scale = 0.025f;
+			float scale = 0.1f;
 			glUniform1f(glGetUniformLocation(billboard_handler, "u_scale"), scale);
 			
 			OpenGL::bindVAO(particle_vao);

@@ -84,7 +84,7 @@ universe::universe(size_t p_particleCount, unsigned int p_frequency, float p_rad
 #define MAX_STACK 96
 #define THETA 1.0f
 #define EPSILON_SQAURED 1e-1f
-#define G 10.0f
+#define G 100.0f
 
 struct nodeRange {
 	unsigned int m_start, m_end, m_depth;
