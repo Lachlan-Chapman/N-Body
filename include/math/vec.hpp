@@ -2,8 +2,10 @@
 
 #ifdef __CUDACC__
 	#define HD __host__ __device__ //cpp files will see this as if cuda doesnt exist at all
+	#define H __host__
 #else
 	#define HD
+	#define H
 #endif
 
 #include <cmath>

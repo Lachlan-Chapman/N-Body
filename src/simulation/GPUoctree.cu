@@ -2,6 +2,8 @@
 #include "graphics/Cuda.hpp"
 #include "simulation/octree.hpp"
 
+
+
 GPUoctree::GPUoctree(universe const &p_universe) :
 m_universe(p_universe) {
 	unsigned int particle_count = m_universe.m_particles->m_particleCount;
@@ -28,14 +30,17 @@ __global__ void calculateMinMax(float *p_values, float *p_out, int p_count) {
 		unsigned int local_base = thread_id * 2 * stride;
 
 		if (local_base + stride < block_size) {
-			int lhs = start_index + local_base;
-			int rhs = lhs + stride;
+			int min_lhs = start_index + local_base;
+			int max_lhs = min_lhs + (stride - 1);
+			int min_rhs = min_lhs + stride;
+			int max_rhs = max_lhs + stride;
 
-			float min_val = fminf(p_values[lhs], p_values[rhs]);
-			float max_val = fmaxf(p_values[lhs], p_values[rhs]);
 
-			p_values[lhs] = min_val;
-			p_values[rhs] = max_val;
+			float min_val = fminf(p_values[min_lhs], p_values[min_rhs]);
+			float max_val = fmaxf(p_values[max_lhs], p_values[max_rhs]);
+
+			p_values[min_lhs] = min_val;
+			p_values[max_rhs] = max_val;
 		}
 
 		__syncthreads(); //MUST be unconditional
@@ -64,6 +69,7 @@ void GPUoctree::runTest() {
 		count
 	);
 	cudaDeviceSynchronize();
+	std::cout << gpu_out[0] << "\n" << gpu_out[1] << "\n";
 }
 
 void GPUoctree::AABB() {
@@ -87,24 +93,31 @@ void GPUoctree::AABB() {
 
 	int thread_count = 256;
 	vec3f min, max;
-	float *in, *out;
+	
 	for(int dimension = 0; dimension < 3; dimension++) {
-		float* temp = in;
-		in = m_positionCopies[dimension];
-		out = m_positionCopies[3];
-		int arr_size = particle_count;
-		while(arr_size > 2) {
-			int block_count = (arr_size + (thread_count-1)) / thread_count;
-			calculateMinMax<<<block_count, thread_count>>>(in, out, particle_count);
+		float *in = m_positionCopies[dimension];
+		float *out = m_positionCopies[3];
+		int array_size = particle_count;
+		while(array_size > 2) {
+			int block_count = (array_size + (thread_count-1)) / thread_count;
+			calculateMinMax<<<block_count, thread_count>>>(in, out, array_size);
 			cudaDeviceSynchronize();
+			float *temp = in;
 			in = out;
 			out = temp;
-			arr_size = block_count * 2; //each block produces a minmax pair
+			array_size = block_count * 2; //each block produces a minmax pair
 		}
-		min[dimension] = in[0];
-		max[dimension] = in[1];
+		float min_max_pair[2];
+		cudaMemcpy(min_max_pair, in, 2 * sizeof(float), cudaMemcpyDeviceToHost); //since the swap happens always at the end of the loop, in contains the out data
+		min[dimension] = min_max_pair[0]; 
+		max[dimension] = min_max_pair[1];
 	}
-	std::cout << min << "\n" << max << "\n";
+
+	#ifndef __CUDA_ARCH__
+	std::cout << min << ", " << max << "\n";
+	std::cout << min.magnitude() << ", " << max.magnitude() << "\n"; //this can only be visible in the host pass and not in the gpu pass or else it will look to the gpu vec instance of the template for << operator (welcome to nvcc)
+	#endif
+	
 }
 
 __global__ void createMortonKeys(

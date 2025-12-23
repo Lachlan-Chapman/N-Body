@@ -13,17 +13,34 @@ __global__ void initUniverse(particles *p_particles, float p_radius) {
 	curandState rng;
 	curand_init(935, idx, 0, &rng);
 
-	float u = curand_uniform(&rng) * 2.0f - 1.0f;
-	float phi = curand_uniform(&rng) * 6.283185f;
-	float sqrt_term = sqrtf(1.0f - (u * u));
+	//asbtractly: imagine this as we uniformly sample (-1, 1] on the z axis
+	//then since on a sphere the xy plane normal to the z axis radius shrinks, we are randomly grabbing z
+	//then getting a sample on the xy plane whose radius is scaled correctly to that z value ring
+	float u = curand_uniform(&rng) * 2.0f - 1.0f; //random float (-1, 1] | our vertical position
+	float phi = curand_uniform(&rng) * 6.283185f; //random float (0, 2pi] | our random rotation
+	float sqrt_term = sqrtf(1.0f - (u * u)); //radius 1 north semi circle, so range[0, 1] domain[-1, 1]
+	//our circle radius scaling by following the semi circle value which derivative is equal to the radius of the xy discs as u go from the bottom to top of a sphere
 
-	vec3f dir(
+	vec3f dir( //random point in unit cube
 		sqrt_term * cosf(phi),
 		sqrt_term * sinf(phi),
 		u
 	);
+	//dir *= p_radius; //if we did this, radius would be uniformly distributed BUT the density would not as the volume per radius grows so density shrinks as we approach the radius
 
-	float mag = cbrtf(curand_uniform(&rng) * p_radius);
+	//instead we wanna map our linearly random radius to the derivative of the volume of a sphere with respect to radius such that more points are at larger volumes to ensure equal density
+	//v(r) = 4/3 * pi * r^3
+	//image the CDF asking for a value r (radius) what portion of points are < r
+	//then since volume grows with the cube of radius
+	//so the CDF grows linearly with the limit r[0, 1]. so we wanna adjust the CDF such that the limit r[0, 1] grows with the cube
+	//this way we have more points as we grow with r (this grows with the cube to match the volume)
+
+	//so if we have CDF(r) = u (our linear version where for a radius r, portion of points < r grows linearly)
+	//now we wanna sub where CDF(r) = r^3, so point portion grows cubed
+	//so we now sub u for r^3 | u = r^3 (to change the mapping)
+	//solve for r | cube_root(u) = r
+	float inverse_cubed_distribution_radius = cbrtf(curand_uniform(&rng)) * p_radius; //cube root of u scaled to radius | implictly getting the deriviative of the volume with radius since cdf is area under graph which is then the volume function
+
 
 	p_particles->m_accX[idx] = 0;
 	p_particles->m_accY[idx] = 0;
@@ -33,9 +50,9 @@ __global__ void initUniverse(particles *p_particles, float p_radius) {
 	p_particles->m_velY[idx] = 0;
 	p_particles->m_velZ[idx] = 0;
 
-	p_particles->m_posX[idx] = dir.x * mag;
-	p_particles->m_posY[idx] = dir.y * mag;
-	p_particles->m_posZ[idx] = dir.z * mag;
+	p_particles->m_posX[idx] = dir.x * inverse_cubed_distribution_radius;
+	p_particles->m_posY[idx] = dir.y * inverse_cubed_distribution_radius;
+	p_particles->m_posZ[idx] = dir.z * inverse_cubed_distribution_radius;
 
 	p_particles->m_mass[idx] = 0.01;
 }
