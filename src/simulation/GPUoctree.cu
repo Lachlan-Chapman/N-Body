@@ -12,6 +12,7 @@ GPUoctree::GPUoctree() :
 	for(int arr_id = 0; arr_id < 4; arr_id++) {
 		m_positionCopies[arr_id] = nullptr; //clear to allow for different universe sises per build (disable for now since i dont wanna clear and re malloc each frame)
 	}
+	m_radixScratch.m_keysOut = nullptr;
 }
 
 GPUoctree::~GPUoctree() {
@@ -19,6 +20,12 @@ GPUoctree::~GPUoctree() {
 	for(int arr_id = 0; arr_id < 4; arr_id++) {
 		Cuda::free(m_positionCopies[arr_id]); //arr of floats for each axis
 	}
+
+	Cuda::free(m_radixScratch.m_keysOut);
+	Cuda::free(m_radixScratch.m_particleIndicesOut);
+	Cuda::free(m_radixScratch.m_isZero);
+	Cuda::free(m_radixScratch.m_zeroSum);
+	Cuda::free(m_radixScratch.m_errorFlag);
 }
 
 __global__ void calculateMinMax(
@@ -119,15 +126,21 @@ void GPUoctree::AABB(
 	}
 }
 
-__global__ void createMortonKeys(
+__global__ void createMortonKeyPairs(
 	particles *p_particles,
 	vec3f p_minPosition,
 	vec3f p_maxPosition,
 	unsigned int p_axisResolution,
-	uint32_t *p_keyBuffer
+	uint32_t *p_keyBuffer,
+	unsigned int *p_particleIndices
 ) {
 	int pid = blockDim.x * blockIdx.x + threadIdx.x; //how wide is the block * how many blocks over am i + the thread i am in the block
 	if(pid >= p_particles->m_particleCount) { return; }
+	
+	//linear particle ids
+	p_particleIndices[pid] = pid;
+
+	//morton key creation
 	//scale positions
 	vec3f universe_extent = p_maxPosition - p_minPosition;
 	for(int dimension_id = 0; dimension_id < 3; dimension_id++) {
@@ -171,15 +184,6 @@ __global__ void createMortonKeys(
 		morton |= ((z_integer >> bit_id) & 1u);
 	}
 	p_keyBuffer[pid] = morton;
-}
-
-__global__ void createParticleIndices(
-	unsigned int *p_particleIndices,
-	unsigned int p_particleCount
-) {
-	unsigned int idx = (unsigned int)(blockDim.x * blockIdx.x + threadIdx.x);
-	if(idx >= p_particleCount) { return; }
-	p_particleIndices[idx] = idx;
 }
 
 /*RADIX SORT*/
@@ -254,27 +258,30 @@ __global__ void mapKeys(
 	p_particleIndexOut[new_index] = p_particleIndexIn[idx];
 }
 
+
+
 void GPUoctree::radixSort(
 	uint32_t *&p_keys,
 	unsigned int *&p_particleIndices,
 	unsigned int p_axisBitCount,
-	unsigned int p_particleCount
+	unsigned int p_particleCount,
+	radixScratch p_radixScratch
 ) {
 	unsigned int thread_count = 256;
 	unsigned int block_count = (p_particleCount + thread_count - 1) / thread_count;
 	unsigned int bit_count = 3 * p_axisBitCount; //how many bits per key
 	
-	
 	uint32_t *keys_in = p_keys;
-	uint32_t *keys_out = (uint32_t*)Cuda::malloc(p_particleCount * sizeof(uint32_t));
+	uint32_t *keys_out = p_radixScratch.m_keysOut;
 	
 	unsigned int *particle_indices_in = p_particleIndices;
-	unsigned int *particle_indices_out = (unsigned int*)Cuda::malloc(p_particleCount * sizeof(unsigned int));
+	unsigned int *particle_indices_out = p_radixScratch.m_particleIndicesOut;
 	
-	unsigned int *is_zero = (unsigned int*)Cuda::malloc(p_particleCount * sizeof(unsigned int));
-	unsigned int *zero_sum = (unsigned int*)Cuda::malloc(p_particleCount * sizeof(unsigned int));
+	unsigned int *is_zero = p_radixScratch.m_isZero;
+	unsigned int *zero_sum = p_radixScratch.m_zeroSum;
 
-	unsigned int *error_flag = (unsigned int*)Cuda::malloc(sizeof(unsigned int));
+	unsigned int *error_flag = p_radixScratch.m_errorFlag
+	;
 	for(unsigned int bit_id = 0; bit_id < bit_count; bit_id++) {
 		{ //bit masking
 			bitMask<<<block_count, thread_count>>>(
@@ -425,51 +432,32 @@ void GPUoctree::radixSort(
 			particle_indices_out = temp_indices;
 		}
 	}
-	
-	// { //mapping back to original morton key buffer
-	// 	if(p_keys != keys_in) {
-	// 		Cuda::memcpy(
-	// 			p_keys,
-	// 			keys_in,
-	// 			p_particleCount * sizeof(uint32_t)
-	// 		);
-	// 		Cuda::memcpy(
-	// 			p_particleIndices,
-	// 			particle_indices_in,
-	// 			p_particleCount * sizeof(unsigned int)
-	// 		);
-	// 	}
-	// }
-
 	p_keys = keys_in;
 	p_particleIndices = particle_indices_in;
-
-	{ //memory clean up
-		Cuda::free(keys_out);
-		Cuda::free(particle_indices_out);
-		Cuda::free(is_zero);
-		Cuda::free(zero_sum);
-		Cuda::free(error_flag);
-	}
 }
 
 void GPUoctree::build(universe const &p_universe, unsigned int p_axisBitCount) {
 	m_axisBitCount = p_axisBitCount;
 	unsigned int particle_count = p_universe.m_particles->m_particleCount;
-	//ensure that we arents double allocating (class default is they are nullptr)
-	if(!m_keyBuffer) { m_keyBuffer = (uint32_t*)Cuda::malloc(particle_count * sizeof(uint32_t)); }
-
-	/*if(m_positionCopies[0]) {
-		for(int arr_id = 0; arr_id < 4; arr_id++) {
-			Cuda::free(m_positionCopies[arr_id]); //clear to allow for different universe sises per build (disable for now since i dont wanna clear and re malloc each frame)
-		}
-	}*/
-
+	if((particle_count & (particle_count - 1)) != 0) {
+		std::cout << "NOT POWER OF TWO\n";
+	}
+	
 	for(int arr_id = 0; arr_id < 4; arr_id++) {
 		if(!m_positionCopies[arr_id]) { m_positionCopies[arr_id] = (float*)Cuda::malloc(sizeof(float) * particle_count); } //arr of floats for each axis
 	}
-	
+	if(!m_keyBuffer) { m_keyBuffer = (uint32_t*)Cuda::malloc(particle_count * sizeof(uint32_t)); }
+	if(!m_particleIndices) { m_particleIndices = (unsigned int*)Cuda::malloc(particle_count * sizeof(unsigned int)); }
+	if(!m_radixScratch.m_keysOut) { //malloc the radix scratch container and the buffers on the gpu
+		m_radixScratch.m_keysOut = (uint32_t*)Cuda::malloc(particle_count * sizeof(uint32_t));
+		m_radixScratch.m_particleIndicesOut = (unsigned int*)Cuda::malloc(particle_count * sizeof(unsigned int));
+		m_radixScratch.m_isZero = (unsigned int*)Cuda::malloc(particle_count * sizeof(unsigned int));
+		m_radixScratch.m_zeroSum = (unsigned int*)Cuda::malloc(particle_count * sizeof(unsigned int));
+		m_radixScratch.m_errorFlag = (unsigned int*)Cuda::malloc(sizeof(unsigned int));
+	}
+
 	{
+		cudaDeviceSynchronize();
 		scopeTimer AABBTimer("AABB Calculation", std::clog);
 		AABB(p_universe);
 	}
@@ -478,39 +466,28 @@ void GPUoctree::build(universe const &p_universe, unsigned int p_axisBitCount) {
 	unsigned int block_count = (particle_count + thread_count - 1) / thread_count; //giving it will be an integer divide, how many lots of threads fits into the particle count
 
 	{
-		scopeTimer mortonTimer("Create Morton Keys", std::clog);
-		createMortonKeys<<<block_count, thread_count>>>(
+		cudaDeviceSynchronize();
+		scopeTimer mortonTimer("Create Morton Key Pairs", std::clog);
+		createMortonKeyPairs<<<block_count, thread_count>>>(
 			p_universe.m_particles,
 			m_min,
 			m_max,
 			p_axisBitCount,
-			m_keyBuffer
+			m_keyBuffer,
+			m_particleIndices
 		);
 		cudaDeviceSynchronize();
 	}
-
+	
 	{
-		scopeTimer particleTimer("Particle Indices", std::clog);
-		if(!m_particleIndices) { m_particleIndices = (unsigned int*)Cuda::malloc(particle_count * sizeof(unsigned int)); }
-		createParticleIndices<<<block_count, thread_count>>>(
-			m_particleIndices,
-			particle_count
-		);
 		cudaDeviceSynchronize();
-	}
-
-
-	if((particle_count & (particle_count - 1)) != 0) {
-		std::cout << "NOT POWER OF TWO\n";
-	}
-
-	{
 		scopeTimer radixTimer("Radix Sort", std::clog);
 		radixSort(
 			m_keyBuffer,
 			m_particleIndices,
 			p_axisBitCount,
-			particle_count
+			particle_count,
+			m_radixScratch
 		);
 	}
 

@@ -13,7 +13,8 @@ camera *_cam = new cameraFlight(
 	384.0f
 );
 
-theta = 0.5
+the benchmarking is so inconsistent since the program has changed so much. ill still look directly at frames times to be the final test but the steps are not apples to apples
+
 
 e8a8715 - base
 	Frame Timer: 22316.4 us
@@ -97,6 +98,46 @@ this is really the first stable test for this benchmark values
 	Render Timer: 59.091 us
 	Frame Timer: 12471.1 us
 
-//BREAK POINT//
-the benchmarking is so inconsistent since the program has changed so much. ill still look directly at frames times to be the final test but the steps are not apples to apples
+d9a1f66 - the simulation step is so bad that is doesnt even run for more than 4 frames | simple 1 bit radix sort with cudaDeviceSynchronize() per kernel call
+	Frame ID: 0
+	Input Timer: 16.088 us
+	AABB Calculation: 150.514 us
+	Create Morton Keys: 77.062 us
+	Particle Indices: 38.306 us
+	Radix Sort: 6568.52 us
+	Build Octree Timer: 6843.23 us
+	Dispatch Simulation Timer: 0.05 us
+	Render Timer: 180.571 us
+	Frame Timer: 7130.27 us
 
+	Frame ID: 1
+	Input Timer: 14.809 us
+	AABB Calculation: 1404.5 us
+	Create Morton Keys: 92.461 us
+	Particle Indices: 316.547 us
+	Radix Sort: 7715.82 us
+	Build Octree Timer: 9592.64 us
+	Dispatch Simulation Timer: 0.05 us
+	Render Timer: 65.214 us
+	Frame Timer: 9697.25 us
+
+	Frame ID: 2
+	Input Timer: 22.388 us
+	AABB Calculation: 692.127 us
+	Create Morton Keys: 91.641 us
+	Particle Indices: 50.314 us
+	Radix Sort: 7324.6 us
+	Build Octree Timer: 8174.57 us
+	All Simulation Step Time: 286340 us
+	Single Simulation Step Time: 143170us
+	Dispatch Simulation Timer: 286487 us
+	Render Timer: 73.132 us
+	Frame Timer: 294789 us
+
+	Frame ID: 3
+	Input Timer: 27.587 us
+	AABB Calculation: 2267.22 us
+	Create Morton Keys: 105.279 us
+	Particle Indices: 28.287 us
+	Radix Sort: 9176.93 us
+	Build Octree Timer: 11588.1 us

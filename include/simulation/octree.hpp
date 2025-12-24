@@ -48,6 +48,15 @@ private:
 	int m_nodeArrayPtr; //ptr to the next free location in the global node arr
 };
 
+
+struct radixScratch {
+	uint32_t *m_keysOut;
+	unsigned int *m_particleIndicesOut;
+	unsigned int *m_isZero;
+	unsigned int *m_zeroSum;
+	unsigned int *m_errorFlag;
+};
+
 class GPUoctree {
 public:
 	GPUoctree();
@@ -55,10 +64,11 @@ public:
 	void runTest();
 	void build(universe const &p_universe, unsigned int p_axisBitCount);
 	void AABB(universe const &p_universe);
-	void radixSort(uint32_t *&p_keys, unsigned int *&p_particleIndices, unsigned int p_axisBitCount, unsigned int p_particleCount);
+	void radixSort(uint32_t *&p_keys, unsigned int *&p_particleIndices, unsigned int p_axisBitCount, unsigned int p_particleCount, radixScratch p_radixScratch);
 	vec3f m_min, m_max; //aabb of the universe
 	uint32_t *m_keyBuffer;
 	unsigned int *m_particleIndices, m_axisBitCount;
 private:
+	radixScratch m_radixScratch;
 	float *m_positionCopies[4];
 };
