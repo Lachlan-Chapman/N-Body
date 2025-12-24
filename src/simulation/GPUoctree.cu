@@ -4,6 +4,7 @@
 
 
 
+
 GPUoctree::GPUoctree() :
 	m_keyBuffer(nullptr),
 	m_particleIndices(nullptr)
@@ -467,34 +468,50 @@ void GPUoctree::build(universe const &p_universe, unsigned int p_axisBitCount) {
 	for(int arr_id = 0; arr_id < 4; arr_id++) {
 		if(!m_positionCopies[arr_id]) { m_positionCopies[arr_id] = (float*)Cuda::malloc(sizeof(float) * particle_count); } //arr of floats for each axis
 	}
-	AABB(p_universe);
 	
+	{
+		scopeTimer AABBTimer("AABB Calculation", std::clog);
+		AABB(p_universe);
+	}
+
 	unsigned int thread_count = 256;
 	unsigned int block_count = (particle_count + thread_count - 1) / thread_count; //giving it will be an integer divide, how many lots of threads fits into the particle count
-	createMortonKeys<<<block_count, thread_count>>>(
-		p_universe.m_particles,
-		m_min,
-		m_max,
-		p_axisBitCount,
-		m_keyBuffer
-	);
-	cudaDeviceSynchronize();
 
-	if(!m_particleIndices) { m_particleIndices = (unsigned int*)Cuda::malloc(particle_count * sizeof(unsigned int)); }
-	createParticleIndices<<<block_count, thread_count>>>(
-		m_particleIndices,
-		particle_count
-	);
-	cudaDeviceSynchronize();
+	{
+		scopeTimer mortonTimer("Create Morton Keys", std::clog);
+		createMortonKeys<<<block_count, thread_count>>>(
+			p_universe.m_particles,
+			m_min,
+			m_max,
+			p_axisBitCount,
+			m_keyBuffer
+		);
+		cudaDeviceSynchronize();
+	}
+
+	{
+		scopeTimer particleTimer("Particle Indices", std::clog);
+		if(!m_particleIndices) { m_particleIndices = (unsigned int*)Cuda::malloc(particle_count * sizeof(unsigned int)); }
+		createParticleIndices<<<block_count, thread_count>>>(
+			m_particleIndices,
+			particle_count
+		);
+		cudaDeviceSynchronize();
+	}
+
 
 	if((particle_count & (particle_count - 1)) != 0) {
 		std::cout << "NOT POWER OF TWO\n";
 	}
 
-	radixSort(
-		m_keyBuffer,
-		m_particleIndices,
-		p_axisBitCount,
-		particle_count
-	);
+	{
+		scopeTimer radixTimer("Radix Sort", std::clog);
+		radixSort(
+			m_keyBuffer,
+			m_particleIndices,
+			p_axisBitCount,
+			particle_count
+		);
+	}
+
 }

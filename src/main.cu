@@ -26,6 +26,7 @@
 
 
 int main(int argc, char** argv) {
+	std::cout << "GIT HASH " << GIT_HASH << "\n";
 	GLFWwindow *window = OpenGL::createContext(
 		3840,
 		2160,
@@ -41,11 +42,20 @@ int main(int argc, char** argv) {
 
 	scopeTimer::selfTest();
 
-
+	
+		
 	//particle sim
 	universe omega(16384, 128, 16); //omega is just name i used for all test objects | bechmark obj
 	//universe omega(4096, 16, 64);
 	GPUoctree zeta;
+	{
+		for(int build_id = 0; build_id < 10; build_id++) {
+			std::cout << "Build ID: " << build_id << "\n";
+			scopeTimer treeBuildTimer("Octree Built", std::clog);
+			zeta.build(omega, 10);
+		}
+	}
+	//return 1;
 	
 	int thread_count = 256;
 	int block_count = (omega.m_particles->m_particleCount + thread_count - 1) / thread_count; //ensure more than enough blocks of 256 are dispatched
@@ -195,7 +205,7 @@ int main(int argc, char** argv) {
 	float universe_frequency = 1.0f / omega.m_frequency;
 	int frame_counter = 0; //render 10 frames, we use frames 4th -> 7th
 	while(!glfwWindowShouldClose(window)) {
-		//if(frame_counter == 55) {break;}
+		if(frame_counter == 55) {break;}
 		std::clog << "\nFrame ID: " << frame_counter++ << "\n";
 		scopeTimer frameTime("Frame Timer", std::clog);
 		float current_time = glfwGetTime();

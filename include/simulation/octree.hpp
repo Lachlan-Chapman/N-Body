@@ -1,6 +1,7 @@
 #pragma once
 #include "math/vec.hpp"
 #include "simulation/universe.hpp"
+#include "benchmark/profiler.hpp"
 
 enum class nodeState : int {
 	UNINITIALIZED = 0, //is not yet been malloced
