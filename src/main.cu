@@ -49,10 +49,10 @@ int main(int argc, char** argv) {
 	//universe omega(4096, 16, 64);
 	GPUoctree zeta;
 	{
-		for(int build_id = 0; build_id < 10; build_id++) {
+		for(int build_id = 0; build_id < 3; build_id++) {
 			std::cout << "Build ID: " << build_id << "\n";
 			scopeTimer treeBuildTimer("Octree Built", std::clog);
-			zeta.build(omega, 10);
+			//zeta.build(omega, 10);
 		}
 	}
 	//return 1;

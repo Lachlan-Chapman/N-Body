@@ -141,3 +141,96 @@ d9a1f66 - the simulation step is so bad that is doesnt even run for more than 4 
 	Particle Indices: 28.287 us
 	Radix Sort: 9176.93 us
 	Build Octree Timer: 11588.1 us
+
+b6dfd28 - accurate build times as we have sync the radix sort per frame than queuing across frames. so its frame aligned
+	Frame ID: 0
+	Input Timer: 83.075 us
+	AABB Calculation: 1249.67 us
+	Create Morton Keys: 65.946 us
+	Particle Indices: 43.987 us
+	Radix Sort: 26946.3 us
+	Build Octree Timer: 28319.8 us
+	Dispatch Simulation Timer: 0.04 us
+	Render Timer: 191.578 us
+	Frame Timer: 28672.6 us
+
+	Frame ID: 1
+	Input Timer: 13.059 us
+	AABB Calculation: 1509.12 us
+	Create Morton Keys: 451.252 us
+	Particle Indices: 889.057 us
+	Radix Sort: 33947.1 us
+	Build Octree Timer: 36808.1 us
+	All Simulation Step Time: 428632 us
+	Single Simulation Step Time: 142877us
+	Dispatch Simulation Timer: 428743 us
+	Render Timer: 69.836 us
+	Frame Timer: 465648 us
+
+	Frame ID: 2
+	Input Timer: 24.129 us
+	AABB Calculation: 7594.18 us
+	Create Morton Keys: 836.95 us
+	Particle Indices: 244.505 us
+	Radix Sort: 32760.8 us
+	Build Octree Timer: 41462.6 us
+
+3a9f427 - create the radix scratch pad buffers once rather than each radix sort call ()
+	Frame ID: 0
+	Input Timer: 29.6 us
+	AABB Calculation: 1923.09 us
+	Create Morton Key Pairs: 534.216 us
+	Radix Sort: 31777.8 us
+	Build Octree Timer: 34391 us
+	Dispatch Simulation Timer: 0.04 us
+	Render Timer: 189.201 us
+	Frame Timer: 34734.6 us
+
+	Frame ID: 1
+	Input Timer: 20.56 us
+	AABB Calculation: 841.369 us
+	Create Morton Key Pairs: 1131.6 us
+	Radix Sort: 44515.3 us
+	Build Octree Timer: 46574 us
+	All Simulation Step Time: 570586 us
+	Single Simulation Step Time: 142646us
+	Dispatch Simulation Timer: 570754 us
+	Render Timer: 76.471 us
+	Frame Timer: 617444 us
+
+	Frame ID: 2
+	Input Timer: 28.35 us
+	AABB Calculation: 2741.2 us
+	Create Morton Key Pairs: 1025.96 us
+	Radix Sort: 42675.7 us
+	Build Octree Timer: 47546.7 us
+
+ - proper timing of the radix sort | by taking away the malloc we have a better frame synced kernel AND now we are sure sychronising device before and after each kernel call
+	Frame ID: 0
+	Input Timer: 13.79 us
+	AABB Calculation: 709.537 us
+	Create Morton Key Pairs: 68.419 us
+	Radix Sort: 37705.1 us
+	Build Octree Timer: 38614 us
+	Dispatch Simulation Timer: 0.03 us
+	Render Timer: 176.917 us
+	Frame Timer: 38897.2 us
+
+	Frame ID: 1
+	Input Timer: 15.74 us
+	AABB Calculation: 6929.03 us
+	Create Morton Key Pairs: 78.269 us
+	Radix Sort: 25726 us
+	Build Octree Timer: 32772.1 us
+	All Simulation Step Time: 567518 us
+	Single Simulation Step Time: 141879us
+	Dispatch Simulation Timer: 567643 us
+	Render Timer: 74.848 us
+	Frame Timer: 600521 us
+
+	Frame ID: 2
+	Input Timer: 24.72 us
+	AABB Calculation: 4981.79 us
+	Create Morton Key Pairs: 247.505 us
+	Radix Sort: 32504.8 us
+	Build Octree Timer: 39980.7 us

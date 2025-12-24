@@ -20,12 +20,13 @@ GPUoctree::~GPUoctree() {
 	for(int arr_id = 0; arr_id < 4; arr_id++) {
 		Cuda::free(m_positionCopies[arr_id]); //arr of floats for each axis
 	}
-
-	Cuda::free(m_radixScratch.m_keysOut);
-	Cuda::free(m_radixScratch.m_particleIndicesOut);
-	Cuda::free(m_radixScratch.m_isZero);
-	Cuda::free(m_radixScratch.m_zeroSum);
-	Cuda::free(m_radixScratch.m_errorFlag);
+	if(!m_radixScratch.m_keysOut) {
+		Cuda::free(m_radixScratch.m_keysOut);
+		Cuda::free(m_radixScratch.m_particleIndicesOut);
+		Cuda::free(m_radixScratch.m_isZero);
+		Cuda::free(m_radixScratch.m_zeroSum);
+		Cuda::free(m_radixScratch.m_errorFlag);
+	}
 }
 
 __global__ void calculateMinMax(
@@ -283,7 +284,10 @@ void GPUoctree::radixSort(
 	unsigned int *error_flag = p_radixScratch.m_errorFlag
 	;
 	for(unsigned int bit_id = 0; bit_id < bit_count; bit_id++) {
+		std::cout << "Radix Sort Bit: " << bit_id << "\n";
+		scopeTimer bitSortTimer("Bit Sort", std::clog);
 		{ //bit masking
+			scopeTimer bitMaskTimer("Bit Masking", std::clog);
 			bitMask<<<block_count, thread_count>>>(
 				keys_in,
 				is_zero,
@@ -300,6 +304,7 @@ void GPUoctree::radixSort(
 		
 		unsigned int stride_end = 1;
 		{ //upsweep
+			scopeTimer upsweepTimer("Up Sweep", std::clog);
 			for(unsigned int stride = 1; stride < p_particleCount; stride <<= 1) {
 				unsigned int pair_count = p_particleCount / (2 * stride);
 				unsigned int upsweep_block_count = (pair_count + thread_count - 1) / thread_count;;
@@ -314,6 +319,7 @@ void GPUoctree::radixSort(
 		}
 
 		{ //reset root node to 0
+			scopeTimer rootResetTimer("Reset Root", std::clog);
 			resetRoot<<<1, 1>>>(
 				zero_sum,
 				p_particleCount
@@ -322,6 +328,7 @@ void GPUoctree::radixSort(
 		}
 
 		{ //down sweep
+			scopeTimer downSweepTimer("Down Sweep", std::clog);
 			for(unsigned int stride = stride_end; stride >= 1; stride >>= 1) {
 				unsigned int pair_count = p_particleCount / (2 * stride);
 				unsigned int downsweep_block_count = (pair_count + thread_count - 1) / thread_count;;
@@ -400,6 +407,7 @@ void GPUoctree::radixSort(
 		}
 
 		{ //key mapping to new positions
+			scopeTimer mappingTimer("Key Mapping", std::clog);
 			cudaMemset(error_flag, 0, sizeof(unsigned int));
 			mapKeys<<<block_count, thread_count>>>(
 				keys_in, keys_out,
@@ -460,13 +468,13 @@ void GPUoctree::build(universe const &p_universe, unsigned int p_axisBitCount) {
 		cudaDeviceSynchronize();
 		scopeTimer AABBTimer("AABB Calculation", std::clog);
 		AABB(p_universe);
+		cudaDeviceSynchronize();
 	}
 
 	unsigned int thread_count = 256;
 	unsigned int block_count = (particle_count + thread_count - 1) / thread_count; //giving it will be an integer divide, how many lots of threads fits into the particle count
 
 	{
-		cudaDeviceSynchronize();
 		scopeTimer mortonTimer("Create Morton Key Pairs", std::clog);
 		createMortonKeyPairs<<<block_count, thread_count>>>(
 			p_universe.m_particles,
@@ -480,7 +488,6 @@ void GPUoctree::build(universe const &p_universe, unsigned int p_axisBitCount) {
 	}
 	
 	{
-		cudaDeviceSynchronize();
 		scopeTimer radixTimer("Radix Sort", std::clog);
 		radixSort(
 			m_keyBuffer,
@@ -489,6 +496,7 @@ void GPUoctree::build(universe const &p_universe, unsigned int p_axisBitCount) {
 			particle_count,
 			m_radixScratch
 		);
+		cudaDeviceSynchronize();
 	}
 
 }
