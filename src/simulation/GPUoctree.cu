@@ -192,7 +192,8 @@ __global__ void bitMask(
 	uint32_t *p_keys,
 	unsigned int *p_bitMask,
 	unsigned int p_particleCount,
-	unsigned int p_bitId
+	unsigned int p_bitStart,
+	unsigned int p_bitStride
 ) {
 	unsigned int idx = ( unsigned int)(blockDim.x * blockIdx.x + threadIdx.x);
 	if(idx >= p_particleCount) { return; }
@@ -265,6 +266,7 @@ void GPUoctree::radixSort(
 	uint32_t *&p_keys,
 	unsigned int *&p_particleIndices,
 	unsigned int p_axisBitCount,
+	unsigned int p_bitStride, //how many bits we sort per radix iteration
 	unsigned int p_particleCount,
 	radixScratch p_radixScratch
 ) {
@@ -281,9 +283,9 @@ void GPUoctree::radixSort(
 	unsigned int *is_zero = p_radixScratch.m_isZero;
 	unsigned int *zero_sum = p_radixScratch.m_zeroSum;
 
-	unsigned int *error_flag = p_radixScratch.m_errorFlag
-	;
-	for(unsigned int bit_id = 0; bit_id < bit_count; bit_id++) {
+	unsigned int *error_flag = p_radixScratch.m_errorFlag;
+
+	for(unsigned int bit_id = 0; bit_id < bit_count; bit_id += p_bitStride) {
 		std::cout << "Radix Sort Bit: " << bit_id << "\n";
 		scopeTimer bitSortTimer("Bit Sort", std::clog);
 		{ //bit masking

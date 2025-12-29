@@ -205,7 +205,8 @@ b6dfd28 - accurate build times as we have sync the radix sort per frame than que
 	Radix Sort: 42675.7 us
 	Build Octree Timer: 47546.7 us
 
- - proper timing of the radix sort | by taking away the malloc we have a better frame synced kernel AND now we are sure sychronising device before and after each kernel call
+3a9f427 - proper timing of the radix sort | by taking away the malloc we have a better frame synced kernel AND now we are sure sychronising device before and after each kernel call
+we have massive variance in per bit sort and calling the sort function when good is 300us but at worst can be >5ms which one bad run tanks performance | calling that 30 times. so we gotta do radix sweeps of 4 bits or something
 	Frame ID: 0
 	Input Timer: 13.79 us
 	AABB Calculation: 709.537 us
