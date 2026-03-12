@@ -20,7 +20,7 @@ GPUoctree::~GPUoctree() {
 	for(int arr_id = 0; arr_id < 4; arr_id++) {
 		Cuda::free(m_positionCopies[arr_id]); //arr of floats for each axis
 	}
-	if(!m_radixScratch.m_keysOut) {
+	if(m_radixScratch.m_keysOut) {
 		Cuda::free(m_radixScratch.m_keysOut);
 		Cuda::free(m_radixScratch.m_particleIndicesOut);
 		Cuda::free(m_radixScratch.m_isZero);
@@ -65,23 +65,6 @@ __global__ void calculateMinMax(
 	if (block_size > 1) {
 		p_out[out_index + 1] = p_values[start_index + block_size - 1];
 	}
-}
-
-void GPUoctree::runTest() {
-	int count = 8;
-	float *gpu_arr = (float*)Cuda::unifiedMalloc(sizeof(float) * count);
-	float *gpu_out = (float*)Cuda::unifiedMalloc(sizeof(float) * count);
-	for (int i = 0; i < count; i++) { gpu_arr[i] = -20; }
-	gpu_arr[2] = 935;
-	gpu_arr[4] = -115;
-	int block_count = 1;
-	calculateMinMax<<<block_count, count>>>(
-		gpu_arr,
-		gpu_out,
-		count
-	);
-	cudaDeviceSynchronize();
-	std::cout << gpu_out[0] << "\n" << gpu_out[1] << "\n";
 }
 
 void GPUoctree::AABB(
@@ -187,318 +170,115 @@ __global__ void createMortonKeyPairs(
 	p_keyBuffer[pid] = morton;
 }
 
-/*RADIX SORT*/
-__global__ void bitMask(
-	uint32_t *p_keys,
-	unsigned int *p_bitMask,
-	unsigned int p_particleCount,
+//within my block of keys, how many times does value k occur?
+__global__ void valueHistogram(
+	uint32_t const *p_keys,
+	unsigned int *p_bucketHistogram,
 	unsigned int p_bitStart,
-	unsigned int p_bitStride
-) {
-	unsigned int idx = ( unsigned int)(blockDim.x * blockIdx.x + threadIdx.x);
-	if(idx >= p_particleCount) { return; }
-	p_bitMask[idx] = (unsigned int)(!((p_keys[idx] >> p_bitId) & 1u)); //same as p_bitMask == 0 ? 1 : 0;
-}
-
-__global__ void upSweep( //simple tree reduction partial sum using values of p_isZero inplace
-	unsigned int *p_isZero,
-	unsigned int p_stride,
 	unsigned int p_particleCount
 ) {
-	unsigned int idx = ( unsigned int)(blockDim.x * blockIdx.x + threadIdx.x);
+	__shared__ unsigned int value_count[16]; //2^4 possible values
+	if(threadIdx.x < 16) {
+		value_count[threadIdx.x] = 0; //init bucket counts
+	}
+	__syncthreads();
 
-	unsigned int rhs = ((idx + 1u) * (2u * p_stride)) - 1u;
-	if(rhs >= p_particleCount) { return; }
-	unsigned int lhs = rhs - p_stride;
-	p_isZero[rhs] += p_isZero[lhs];
+	unsigned int idx = blockIdx.x * blockDim.x + threadIdx.x;
+	if(idx < p_particleCount) {
+		uint32_t key = p_keys[idx];
+		unsigned int bucket = (key >> p_bitStart) & 0x0F;
+		atomicAdd(&value_count[bucket], 1);
+	}
+	__syncthreads();
+
+	if(threadIdx.x < 16) {
+		p_bucketHistogram[(blockIdx.x * 16) + threadIdx.x] = value_count[threadIdx.x]; //write back to global memory
+	}
 }
 
-__global__ void resetRoot(
-	unsigned int *p_isZero,
-	unsigned int p_particleCount
+//up to but not including my block, how many times did value k occur?
+__global__ void histogramPrefixScan(
+	unsigned int const *p_bucketHistogram, //value occurences per block
+	unsigned int *p_bucketCounts //how many value occurence up to this point
 ) {
-	if(blockIdx.x == 0 && threadIdx.x == 0) { p_isZero[p_particleCount - 1] = 0; }
+	if(threadIdx.x >= 16) { return; }
+
+	unsigned int sum = 0;
+	for(unsigned int block_id = 0; block_id < blockIdx.x; block_id++) {
+		sum += p_bucketHistogram[(block_id * 16) + threadIdx.x];
+	}
+	p_bucketCounts[(blockIdx.x * 16) + threadIdx.x] = sum;
 }
 
-__global__ void downSweep( //collates tree fragments to get a full "how many zeros up to but not including i"
-	unsigned int *p_isZero,
-	unsigned int p_stride,
-	unsigned int p_particleCount
+//over all blocks, how many times did value k occur
+__global__ void reduceBucketTotals(
+	unsigned int const *p_bucketHistogram,
+	unsigned int *p_bucketTotals,
+	unsigned int p_blockCount
 ) {
-	unsigned int idx = ( unsigned int)(blockDim.x * blockIdx.x + threadIdx.x);
-	unsigned int rhs = ((idx + 1u) * (2u * p_stride)) - 1u;
-	if(rhs >= p_particleCount) { return; }
-	unsigned int lhs = rhs - p_stride;
-	unsigned int temp_lhs_value = p_isZero[lhs];
-	p_isZero[lhs] = p_isZero[rhs]; //lhs inherits parent
-	p_isZero[rhs] += temp_lhs_value; //this appends basically the half of the tree before the rhs so all the rhs are now collated sums of them selves and the entire former half of the tree
+	if(threadIdx.x >= 16) { return; }
+	unsigned int sum = 0;
+	for(unsigned int block_id = 0; block_id < p_blockCount ; block_id++) {
+		sum += p_bucketHistogram[(block_id * 16) + threadIdx.x];
+	}
+	p_bucketTotals[threadIdx.x] = sum;
 }
 
-__global__ void mapKeys(
-	uint32_t *p_keysIn, uint32_t *p_keysOut,
-	unsigned int *p_particleIndexIn, unsigned int *p_particleIndexOut,
-	unsigned int *p_isZero,
-	unsigned int *p_zeroSum,
-	unsigned int p_particleCount,
-	unsigned int *p_errorFlag
+//for value k, how many times does value [0, k) occur?
+__global__ void bucketOffsets(
+	unsigned int const *p_bucketTotals,
+	unsigned int *p_bucketStartIndex
 ) {
-	unsigned int idx = (unsigned int)(blockDim.x * blockIdx.x + threadIdx.x);
-	if(idx >= p_particleCount) { return; }
+	__shared__ unsigned int prefix_sum[16];
+	if(threadIdx.x >= 16) { return; }
 	
-	unsigned int zero_count = p_zeroSum[p_particleCount - 1] + p_isZero[p_particleCount - 1];
-	unsigned int new_index = 0;
-	
-	if(p_isZero[idx]) { new_index = p_zeroSum[idx]; }
-	else { new_index = zero_count + (idx - p_zeroSum[idx]); }
-	if(new_index >= p_particleCount) {
-		//atomicExch(p_errorFlag, 1u);
-		*p_errorFlag = new_index;
-		return; 
+	prefix_sum[threadIdx.x] = p_bucketTotals[threadIdx.x];
+	__syncthreads();
+
+	for(unsigned int bucket_offset = 1; bucket_offset < 16; bucket_offset <<= 1) {
+		unsigned int value = prefix_sum[threadIdx.x];
+		if(threadIdx.x >= bucket_offset) {
+			value += prefix_sum[threadIdx.x - bucket_offset];
+		}
+		__syncthreads();
+		prefix_sum[threadIdx.x] = value;
+		__syncthreads();
 	}
 
-	p_keysOut[new_index] = p_keysIn[idx];
-	p_particleIndexOut[new_index] = p_particleIndexIn[idx];
+	p_bucketStartIndex[threadIdx.x] = prefix_sum[threadIdx.x] - p_bucketTotals[threadIdx.x];
 }
 
-
-
-void GPUoctree::radixSort(
-	uint32_t *&p_keys,
-	unsigned int *&p_particleIndices,
-	unsigned int p_axisBitCount,
-	unsigned int p_bitStride, //how many bits we sort per radix iteration
-	unsigned int p_particleCount,
-	radixScratch p_radixScratch
+__global__ void radixScatter(
+	uint32_t const *p_keysIn, uint32_t *p_keysOut,
+	unsigned int const *p_particleIndexIn, unsigned int *p_particleIndexOut,
+	unsigned int const *p_bucketCounts, unsigned int const *p_bucketStartIndex,
+	unsigned int p_bitStart,
+	unsigned int p_particleCount
 ) {
-	unsigned int thread_count = 256;
-	unsigned int block_count = (p_particleCount + thread_count - 1) / thread_count;
-	unsigned int bit_count = 3 * p_axisBitCount; //how many bits per key
-	
-	uint32_t *keys_in = p_keys;
-	uint32_t *keys_out = p_radixScratch.m_keysOut;
-	
-	unsigned int *particle_indices_in = p_particleIndices;
-	unsigned int *particle_indices_out = p_radixScratch.m_particleIndicesOut;
-	
-	unsigned int *is_zero = p_radixScratch.m_isZero;
-	unsigned int *zero_sum = p_radixScratch.m_zeroSum;
-
-	unsigned int *error_flag = p_radixScratch.m_errorFlag;
-
-	for(unsigned int bit_id = 0; bit_id < bit_count; bit_id += p_bitStride) {
-		std::cout << "Radix Sort Bit: " << bit_id << "\n";
-		scopeTimer bitSortTimer("Bit Sort", std::clog);
-		{ //bit masking
-			scopeTimer bitMaskTimer("Bit Masking", std::clog);
-			bitMask<<<block_count, thread_count>>>(
-				keys_in,
-				is_zero,
-				p_particleCount,
-				bit_id
-			); //here we have the mask of whether bit bit_id of the each morton key == 0
-			cudaDeviceSynchronize();
-			Cuda::memcpy(
-				zero_sum,
-				is_zero,
-				p_particleCount * sizeof(unsigned int)
-			); //zero_sum will be altered in place
-		}
-		
-		unsigned int stride_end = 1;
-		{ //upsweep
-			scopeTimer upsweepTimer("Up Sweep", std::clog);
-			for(unsigned int stride = 1; stride < p_particleCount; stride <<= 1) {
-				unsigned int pair_count = p_particleCount / (2 * stride);
-				unsigned int upsweep_block_count = (pair_count + thread_count - 1) / thread_count;;
-				upSweep<<<upsweep_block_count, thread_count>>>(
-					zero_sum,
-					stride,
-					p_particleCount
-				);
-				cudaDeviceSynchronize();
-				stride_end = stride;
-			}
-		}
-
-		{ //reset root node to 0
-			scopeTimer rootResetTimer("Reset Root", std::clog);
-			resetRoot<<<1, 1>>>(
-				zero_sum,
-				p_particleCount
-			);
-			cudaDeviceSynchronize();
-		}
-
-		{ //down sweep
-			scopeTimer downSweepTimer("Down Sweep", std::clog);
-			for(unsigned int stride = stride_end; stride >= 1; stride >>= 1) {
-				unsigned int pair_count = p_particleCount / (2 * stride);
-				unsigned int downsweep_block_count = (pair_count + thread_count - 1) / thread_count;;
-				downSweep<<<downsweep_block_count, thread_count>>>(
-					zero_sum,
-					stride,
-					p_particleCount
-				);
-				cudaDeviceSynchronize();
-				if(stride == 1) { break; }
-			}
-		}
-
-		if(0)
-		{ //validate prefix scan
-			unsigned int *h_is_zero  = new unsigned int[p_particleCount];
-			unsigned int *h_zero_sum = new unsigned int[p_particleCount];
-
-			cudaMemcpy(
-				h_is_zero,
-				is_zero,
-				p_particleCount * sizeof(unsigned int),
-				cudaMemcpyDeviceToHost
-			);
-
-			cudaMemcpy(
-				h_zero_sum,
-				zero_sum,
-				p_particleCount * sizeof(unsigned int),
-				cudaMemcpyDeviceToHost
-			);
-
-			unsigned int running = 0;
-			bool ok = true;
-
-			for(unsigned int i = 0; i < p_particleCount; i++) {
-
-				//exclusive prefix sum check
-				if(h_zero_sum[i] != running) {
-					std::cout
-						<< "SCAN ERROR at i=" << i
-						<< " expected=" << running
-						<< " got=" << h_zero_sum[i]
-						<< "\n";
-					ok = false;
-					break;
-				}
-
-				//bounds check
-				if(h_zero_sum[i] > i) {
-					std::cout
-						<< "SCAN ERROR (bounds) at i=" << i
-						<< " zero_sum=" << h_zero_sum[i]
-						<< "\n";
-					ok = false;
-					break;
-				}
-
-				running += h_is_zero[i];
-			}
-
-			unsigned int zero_count =
-				h_zero_sum[p_particleCount - 1] + h_is_zero[p_particleCount - 1];
-
-			if(ok) {
-				std::cout
-					<< "PREFIX SCAN OK — zero_count = "
-					<< zero_count
-					<< "\n";
-			} else {
-				std::cout << "PREFIX SCAN INVALID\n";
-			}
-
-			delete[] h_is_zero;
-			delete[] h_zero_sum;
-		}
-
-		{ //key mapping to new positions
-			scopeTimer mappingTimer("Key Mapping", std::clog);
-			cudaMemset(error_flag, 0, sizeof(unsigned int));
-			mapKeys<<<block_count, thread_count>>>(
-				keys_in, keys_out,
-				particle_indices_in, particle_indices_out,
-				is_zero,
-				zero_sum,
-				p_particleCount,
-				error_flag
-			);
-			cudaDeviceSynchronize();
-
-			unsigned int host_error_flag = 0;
-			cudaMemcpy(
-				&host_error_flag,
-				error_flag,
-				sizeof(unsigned int),
-				cudaMemcpyDeviceToHost
-			);
-			if(host_error_flag) {
-				std::cout << "ERROR: mapKeys<<<>>>() " << host_error_flag << "\n";
-				break;
-			}
-			
-			uint32_t *temp_key = keys_in;
-			keys_in = keys_out;
-			keys_out = temp_key;
-	
-			unsigned int *temp_indices = particle_indices_in;
-			particle_indices_in = particle_indices_out;
-			particle_indices_out = temp_indices;
-		}
+	__shared__ unsigned int local_bucket_offset[16];
+	if(threadIdx.x < 16) {
+		local_bucket_offset[threadIdx.x] = 0;
 	}
-	p_keys = keys_in;
-	p_particleIndices = particle_indices_in;
+	__syncthreads();
+	
+	unsigned int idx = blockDim.x * blockIdx.x + threadIdx.x;
+	if(idx >= p_particleCount) { return; }
+
+	uint32_t key = p_keysIn[idx];
+	unsigned int bucket = (key >> p_bitStart) & 0x0F;
+	unsigned int local_offset = atomicAdd(&local_bucket_offset[bucket], 1);
+
+	unsigned int out_index = p_bucketStartIndex[bucket] + p_bucketCounts[(blockIdx.x * 16) + bucket] + local_offset;
+	p_keysOut[out_index] = key;
+	p_particleIndexOut[out_index] = p_particleIndexIn[idx];
 }
+
+void GPUoctree::runTest() {
+
+}
+
 
 void GPUoctree::build(universe const &p_universe, unsigned int p_axisBitCount) {
-	m_axisBitCount = p_axisBitCount;
-	unsigned int particle_count = p_universe.m_particles->m_particleCount;
-	if((particle_count & (particle_count - 1)) != 0) {
-		std::cout << "NOT POWER OF TWO\n";
-	}
-	
-	for(int arr_id = 0; arr_id < 4; arr_id++) {
-		if(!m_positionCopies[arr_id]) { m_positionCopies[arr_id] = (float*)Cuda::malloc(sizeof(float) * particle_count); } //arr of floats for each axis
-	}
-	if(!m_keyBuffer) { m_keyBuffer = (uint32_t*)Cuda::malloc(particle_count * sizeof(uint32_t)); }
-	if(!m_particleIndices) { m_particleIndices = (unsigned int*)Cuda::malloc(particle_count * sizeof(unsigned int)); }
-	if(!m_radixScratch.m_keysOut) { //malloc the radix scratch container and the buffers on the gpu
-		m_radixScratch.m_keysOut = (uint32_t*)Cuda::malloc(particle_count * sizeof(uint32_t));
-		m_radixScratch.m_particleIndicesOut = (unsigned int*)Cuda::malloc(particle_count * sizeof(unsigned int));
-		m_radixScratch.m_isZero = (unsigned int*)Cuda::malloc(particle_count * sizeof(unsigned int));
-		m_radixScratch.m_zeroSum = (unsigned int*)Cuda::malloc(particle_count * sizeof(unsigned int));
-		m_radixScratch.m_errorFlag = (unsigned int*)Cuda::malloc(sizeof(unsigned int));
-	}
 
-	{
-		cudaDeviceSynchronize();
-		scopeTimer AABBTimer("AABB Calculation", std::clog);
-		AABB(p_universe);
-		cudaDeviceSynchronize();
-	}
-
-	unsigned int thread_count = 256;
-	unsigned int block_count = (particle_count + thread_count - 1) / thread_count; //giving it will be an integer divide, how many lots of threads fits into the particle count
-
-	{
-		scopeTimer mortonTimer("Create Morton Key Pairs", std::clog);
-		createMortonKeyPairs<<<block_count, thread_count>>>(
-			p_universe.m_particles,
-			m_min,
-			m_max,
-			p_axisBitCount,
-			m_keyBuffer,
-			m_particleIndices
-		);
-		cudaDeviceSynchronize();
-	}
-	
-	{
-		scopeTimer radixTimer("Radix Sort", std::clog);
-		radixSort(
-			m_keyBuffer,
-			m_particleIndices,
-			p_axisBitCount,
-			particle_count,
-			m_radixScratch
-		);
-		cudaDeviceSynchronize();
-	}
 
 }

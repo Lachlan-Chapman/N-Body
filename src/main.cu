@@ -182,9 +182,6 @@ int main(int argc, char** argv) {
 	glEnable(GL_BLEND);
 	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); //needed for alpha fonts
 
-
-
-
 	//camera
 	camera *_cam = new cameraFlight(
 		glm::vec3(0.0, 0.0, 128.0),
@@ -205,7 +202,7 @@ int main(int argc, char** argv) {
 	float universe_frequency = 1.0f / omega.m_frequency;
 	int frame_counter = 0; //render 10 frames, we use frames 4th -> 7th
 	while(!glfwWindowShouldClose(window)) {
-		if(frame_counter == 55) {break;}
+		//if(frame_counter == 55) {break;}
 		std::clog << "\nFrame ID: " << frame_counter++ << "\n";
 		scopeTimer frameTime("Frame Timer", std::clog);
 		float current_time = glfwGetTime();

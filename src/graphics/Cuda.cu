@@ -63,4 +63,8 @@ namespace Cuda {
 		cudaFree(p_ptr);
 	}
 
+	void memset(void *p_ptr, int p_value, int p_size) {
+		cudaMemset(p_ptr, p_value, p_size);
+	}
+
 }

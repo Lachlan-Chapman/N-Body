@@ -43,7 +43,7 @@
 
 				//so each rhs needs to have whats on the lhs of it added. and since rhs will inherit the parent, and add the old lhs we now have
 				//both from its smallest leaf say a[2] and the previous parts of the array say fomr a[0]
-			
+
 		//scatter where we map from i -> j
 			//ideally we want to create two buckets
 			//a bucket with all the 0s and a bucket with all the 1s
@@ -52,6 +52,3 @@
 			//we do the same for the 1s
 			//then after we have all the 1s and all the 0s in order of there sorta occurence
 			//we push the 1s up the width of the 0s bucket so the 1s begin right after the 0s finish all inside of a common arr
-
-
-

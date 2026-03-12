@@ -1,0 +1,17 @@
+{
+	"configurations": [
+	{
+		"name": "Linux",
+		"compilerPath": "/usr/bin/g++",
+		"intelliSenseMode": "linux-gcc-x64",
+		"cStandard": "c17",
+		"cppStandard": "c++23",
+		"includePath": [
+			"${workspaceFolder}/src",
+			"${workspaceFolder}/include",
+			"/usr/local/cuda/include"
+		]
+	}
+	],
+	"version": 4
+}
