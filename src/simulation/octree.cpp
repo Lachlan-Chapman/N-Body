@@ -146,14 +146,13 @@ bool octree::insert(
 	while(true) {
 		octreeNode &node_data = m_nodes[node_index]; //acts as a read only data store of the current node
 		//have we found a valid leaf node to insert our particle into
-		
+		bool success = true;
 		switch(node_data.d_state) {
 			case nodeState::EMPTY:
 				node_data.d_particleIndex = p_particleIndex; //simply store our particle here
 				node_data.d_state = nodeState::LEAF; //mark as now storing a particle
 				return true;
 			case nodeState::LEAF: //we have found a node that we want to insert into but a particle is already here so we must now convert this into an internal node
-				bool success = true;	
 				if(current_depth < m_maxDepth) { //can safely make an internal node
 					int evicted_particle = leafToInternal(node_index);
 					success = success && insert(p_universe, evicted_particle, node_index, current_depth); //fast insert right into the new node
@@ -239,6 +238,7 @@ void octree::compute(
 			case nodeState::INTERNAL:
 				for(int child_id = 0; child_id < 8; child_id++) {
 					octreeNode &child_node = m_nodes[node.d_childStart + child_id];
+					if(child_node.d_state == nodeState::EMPTY) {continue;}
 					mass += child_node.d_mass;
 					com += child_node.d_mass * child_node.d_massCenter;
 				}

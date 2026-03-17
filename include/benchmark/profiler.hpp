@@ -33,6 +33,7 @@ protected:
 
 	std::chrono::steady_clock::time_point m_start, m_stop;
 	bool m_running;
+	static bool const m_output = false; //wether to print or not for all benchmarking
 };
 
 class scopeTimer : public steadyTimer {

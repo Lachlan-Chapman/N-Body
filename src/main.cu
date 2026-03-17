@@ -45,21 +45,23 @@ int main(int argc, char** argv) {
 	
 		
 	//particle sim
-	universe omega(16384, 128, 16); //omega is just name i used for all test objects | bechmark obj
+	universe omega(256, 240, 32); //omega is just name i used for all test objects | bechmark obj
 	//universe omega(4096, 16, 64);
-	GPUoctree zeta;
+	GPUoctree gpu_octree; //when using gpu octree
 	{
 		for(int build_id = 0; build_id < 3; build_id++) {
-			std::cout << "Build ID: " << build_id << "\n";
-			scopeTimer treeBuildTimer("Octree Built", std::clog);
-			//zeta.build(omega, 10);
+			//std::cout << "Build ID: " << build_id << "\n";
+			scopeTimer treeBuildTimer("GPU Octree Built", std::clog);
+			//gpu_octree.build(omega, 10);
 		}
 	}
+	octree *cpu_octree = (octree*)Cuda::unifiedMalloc(sizeof(octree));
 	//return 1;
 	
 	int thread_count = 256;
 	int block_count = (omega.m_particles->m_particleCount + thread_count - 1) / thread_count; //ensure more than enough blocks of 256 are dispatched
 
+	//particle setup
 	//vao handler
 	GLuint particle_vao = OpenGL::createVAO();
 	OpenGL::bindVAO(particle_vao);
@@ -127,8 +129,6 @@ int main(int argc, char** argv) {
 	if(!(billboard_handler = OpenGL::linkProgram(shader_handles, 2))) { return -1; }
 
 	OpenGL::bindVAO(0);
-
-
 	
 	//set init conditions
 	cudaGraphicsResource *cuda_positions = OpenCuda::bindVBO(position_vbo);
@@ -184,7 +184,7 @@ int main(int argc, char** argv) {
 
 	//camera
 	camera *_cam = new cameraFlight(
-		glm::vec3(0.0, 0.0, 128.0),
+		glm::vec3(0.0, 0.0, 16.0),
 		glm::radians(60.0f),
 		16.0f/9.0f,
 		0.1f,
@@ -203,7 +203,7 @@ int main(int argc, char** argv) {
 	int frame_counter = 0; //render 10 frames, we use frames 4th -> 7th
 	while(!glfwWindowShouldClose(window)) {
 		//if(frame_counter == 55) {break;}
-		std::clog << "\nFrame ID: " << frame_counter++ << "\n";
+		//std::clog << "\nFrame ID: " << frame_counter++ << "\n";
 		scopeTimer frameTime("Frame Timer", std::clog);
 		float current_time = glfwGetTime();
 		float delta_time = current_time - last_time;
@@ -246,7 +246,7 @@ int main(int argc, char** argv) {
 
 		{ //octree build
 			scopeTimer treeBuild("Build Octree Timer", std::clog);
-			zeta.build(omega, 10);
+			cpu_octree->build(omega);
 		}
 		
 		{ //universe step
@@ -265,7 +265,7 @@ int main(int argc, char** argv) {
 				{
 					scopeTimer stepTimer("All Simulation Step Time", std::clog);
 					omega.step(
-						zeta,
+						cpu_octree,
 						positions,
 						step_count
 					);
@@ -273,7 +273,7 @@ int main(int argc, char** argv) {
 					step_time = stepTimer.microseconds();
 				}
 				OpenCuda::unlockVBO(cuda_positions);
-				std::cout << "Single Simulation Step Time: " << step_time / step_count << "us\n";
+				//std::cout << "Single Simulation Step Time: " << step_time / step_count << "us\n";
 			}
 		}
 

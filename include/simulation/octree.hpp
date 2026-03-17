@@ -29,7 +29,7 @@ struct octreeNode {
 
 	//calculated after tree construction
 	vec3f d_massCenter;
-	float d_mass; //total combined mass of the node and half the node width IE "radius"
+	float d_mass = -1.0; //total combined mass of the node and half the node width IE "radius"
 
 };
 

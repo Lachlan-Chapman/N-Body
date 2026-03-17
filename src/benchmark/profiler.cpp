@@ -40,7 +40,6 @@ double steadyTimer::microseconds() const {
 	return std::chrono::duration<double, std::micro>(end() - m_start).count();
 }
 
-
 scopeTimer::scopeTimer() : scopeTimer("Scope Timer", std::clog) {}
 scopeTimer::scopeTimer(const char* p_label, std::ostream &p_ostream) : m_label(p_label), m_ostream(p_ostream) {
 	start();
@@ -55,5 +54,7 @@ void scopeTimer::selfTest() {
 
 scopeTimer::~scopeTimer() {
 	stop();
-	m_ostream << m_label << ": " << microseconds() << " us\n";
+	if(m_output) {
+		m_ostream << m_label << ": " << microseconds() << " us\n";
+	}
 }
