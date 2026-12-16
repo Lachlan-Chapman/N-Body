@@ -45,7 +45,7 @@ int main(int argc, char** argv) {
 	
 		
 	//particle sim
-	universe omega(256, 240, 32); //omega is just name i used for all test objects | bechmark obj
+	universe omega(1024, 64, 32); //omega is just name i used for all test objects | bechmark obj
 	//universe omega(4096, 16, 64);
 	GPUoctree gpu_octree; //when using gpu octree
 	{
